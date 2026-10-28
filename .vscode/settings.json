@@ -138,5 +138,8 @@
     "**/*-worktree-*": true,
     "**/*-issues-*": true,
     "**/*-reorg*": true
-  }
+  },
+  "github.copilot.llm-gateway.serverUrl": "http://localhost:8000",
+  "github.copilot.llm-gateway.verboseLogging": true,
+  "github.copilot.llm-gateway.replayReasoning": true
 }
