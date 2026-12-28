@@ -1,0 +1,1 @@
+- **chore(deps):** Clear every open `npm audit` advisory in the production dependency tree (Next.js 16.4.6, ws, axios, hono, DOMPurify, http-proxy-middleware, cron-parser, parse5, cross-spawn and transitive packages).
