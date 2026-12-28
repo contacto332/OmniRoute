@@ -45,18 +45,62 @@ function buildAuthHeader(providerConfig, token) {
   return {};
 }
 
+/** parseRerankModel strips the `nvidia/` prefix of ids outside the curated list; restore it. */
+function toNvidiaModelId(modelId: string): string {
+  return modelId.includes("/") ? modelId : `nvidia/${modelId}`;
+}
+
+/**
+ * Resolve the upstream URL. DeepInfra and NVIDIA put the model in the path (NVIDIA writes dots as
+ * underscores there: `llama-3.2-…` → `llama-3_2-…`); all others use a fixed endpoint.
+ */
+function buildRerankUrl(providerConfig, modelId: string): string {
+  if (providerConfig.format === "deepinfra") return `${providerConfig.baseUrl}/${modelId}`;
+  if (providerConfig.format === "nvidia") {
+    return `${providerConfig.baseUrl}/${toNvidiaModelId(modelId).replaceAll(".", "_")}/reranking`;
+  }
+  return providerConfig.baseUrl;
+}
+
+/**
+ * NVIDIA returns `{rankings:[{index, logit}]}` for every passage, without the passage text, and
+ * has no `top_n`: sorting, truncation and document text are all handled here.
+ */
+function transformNvidiaResponse(data, options: RerankResponseOptions) {
+  const documents = Array.isArray(options.documents) ? options.documents : [];
+  const returnDocuments = options.return_documents !== false;
+  const scored = (Array.isArray(data.rankings) ? data.rankings : []).map((entry) => {
+    const doc = documents[entry.index];
+    const text = (typeof doc === "string" ? doc : doc?.text) || entry.text || "";
+    return {
+      index: entry.index,
+      relevance_score: entry.logit ?? entry.score ?? 0,
+      ...(returnDocuments ? { document: { text } } : {}),
+    };
+  });
+  scored.sort((a, b) => b.relevance_score - a.relevance_score);
+  const topN = typeof options.top_n === "number" && options.top_n > 0 ? options.top_n : undefined;
+  return {
+    id: data.id != null ? String(data.id) : `rerank-${Date.now()}`,
+    results: topN ? scored.slice(0, topN) : scored,
+    meta: {
+      api_version: { version: "2" },
+      billed_units: { search_units: 1 },
+    },
+  };
+}
+
 /**
  * Transform request body for provider-specific formats (e.g. NVIDIA ranking API)
  */
 /* @testonly */ export function transformRequestForProvider(providerConfig, body) {
   if (providerConfig.format === "nvidia") {
     return {
-      model: body.model,
+      model: toNvidiaModelId(body.model),
       query: { text: body.query },
       passages: (body.documents || []).map((doc) => ({
         text: typeof doc === "string" ? doc : doc?.text || "",
       })),
-      top_n: body.top_n,
     };
   }
   // DeepInfra inference API: the model goes in the URL path (handled by the caller), the body
@@ -132,19 +176,7 @@ function transformAlibabaQwen3Response(data, options: RerankResponseOptions) {
   options: RerankResponseOptions = {}
 ) {
   if (providerConfig.format === "nvidia") {
-    const returnDocuments = options.return_documents !== false;
-    return {
-      id: data.id != null ? String(data.id) : `rerank-${Date.now()}`,
-      results: (data.rankings || []).map((r) => ({
-        index: r.index,
-        relevance_score: r.logit || r.score || 0,
-        ...(returnDocuments ? { document: { text: r.text || "" } } : {}),
-      })),
-      meta: {
-        api_version: { version: "2" },
-        billed_units: { search_units: 1 },
-      },
-    };
+    return transformNvidiaResponse(data, options);
   }
   // DeepInfra returns {scores:[…]} — one float per document, in document order. Map to Cohere's
   // results[] (index + relevance_score + optional document), sorted by score desc, honoring top_n.
@@ -281,12 +313,7 @@ export async function handleRerank({
     return_documents: return_documents !== false,
   });
 
-  // DeepInfra puts the model in the URL path (POST /v1/inference/<model>); all others use a fixed
-  // rerank endpoint with the model in the body.
-  const rerankUrl =
-    providerConfig.format === "deepinfra"
-      ? `${providerConfig.baseUrl}/${modelId}`
-      : providerConfig.baseUrl;
+  const rerankUrl = buildRerankUrl(providerConfig, modelId);
 
   // Resolve per-connection proxy so rerank honors the same proxy pinning as chat
   // and embeddings (#7350). Without this, rerank requests egress directly and fail

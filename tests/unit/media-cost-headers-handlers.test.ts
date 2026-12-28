@@ -140,7 +140,10 @@ test("rerank NVIDIA-format success Response reflects synthesized search unit in 
 
   globalThis.fetch = (async (url: unknown) => {
     const stringUrl = String(url);
-    if (stringUrl === "https://integrate.api.nvidia.com/v1/ranking") {
+    if (
+      stringUrl ===
+      "https://ai.api.nvidia.com/v1/retrieval/nvidia/nv-rerankqa-mistral-4b-v3/reranking"
+    ) {
       // NVIDIA shape — note: NO `meta` block at all.
       return new Response(
         JSON.stringify({

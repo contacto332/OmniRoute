@@ -1,0 +1,1 @@
+- **fix(providers):** NVIDIA rerank now calls the hosted per-model endpoint (`ai.api.nvidia.com/v1/retrieval/<model>/reranking`) instead of the self-hosted-only `/v1/ranking` path, honors `top_n`, and returns the document text NVIDIA does not echo. Adds `nvidia/llama-nemotron-rerank-1b-v2` and `nvidia/llama-nemotron-rerank-vl-1b-v2`.
