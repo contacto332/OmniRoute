@@ -32,13 +32,21 @@ export const RERANK_PROVIDERS = {
     models: [{ id: "Salesforce/Llama-Rank-V2", name: "Llama Rank V2" }],
   },
 
+  // NVIDIA's hosted rerankers are not served from integrate.api.nvidia.com: each model has its own
+  // endpoint, `{baseUrl}/{model}/reranking`, built by the `nvidia` format adapter in
+  // open-sse/handlers/rerank.ts. `/v1/ranking` only exists on a self-hosted NIM. Endpoints and
+  // model ids follow NVIDIA's langchain-nvidia-ai-endpoints model table.
   nvidia: {
     id: "nvidia",
-    baseUrl: "https://integrate.api.nvidia.com/v1/ranking",
+    baseUrl: "https://ai.api.nvidia.com/v1/retrieval",
     authType: "apikey",
     authHeader: "bearer",
-    format: "nvidia", // NVIDIA uses slightly different field names
-    models: [{ id: "nvidia/nv-rerankqa-mistral-4b-v3", name: "NV RerankQA Mistral 4B v3" }],
+    format: "nvidia",
+    models: [
+      { id: "nvidia/llama-nemotron-rerank-1b-v2", name: "Llama Nemotron Rerank 1B v2" },
+      { id: "nvidia/llama-nemotron-rerank-vl-1b-v2", name: "Llama Nemotron Rerank VL 1B v2" },
+      { id: "nvidia/nv-rerankqa-mistral-4b-v3", name: "NV RerankQA Mistral 4B v3" },
+    ],
   },
 
   fireworks: {

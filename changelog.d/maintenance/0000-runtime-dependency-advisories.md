@@ -1,0 +1,1 @@
+- **chore(deps):** Clear every open `npm audit` advisory in the production dependency tree (Next.js 16.4.6, ws, axios, hono, DOMPurify, http-proxy-middleware, cron-parser, parse5, cross-spawn and transitive packages). Development tooling moves to vite 8.4 and node-gyp 13 (tar 8), and to license-checker-rseidelsohn 4.4, which does not depend on `pacote` (incompatible with tar 8).

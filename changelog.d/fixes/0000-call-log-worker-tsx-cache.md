@@ -1,0 +1,1 @@
+- **fix(usage):** A call-log artifact worker started through tsx now skips tsx's disk cache, so a large cache no longer delays its first write.

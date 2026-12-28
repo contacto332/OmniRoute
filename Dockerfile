@@ -66,13 +66,16 @@ RUN --mount=type=cache,id=s/92ca8a61-c1ba-421f-a389-d48ac7258c2d-apt-cache,targe
 # The overlay is semver-compatible with the ranges npm's own tree declares
 # (minimatch → brace-expansion ^5.0.5, socks → ip-address ^10.1.1, node-gyp →
 # tar ^7.5.4 and undici ^6.25.0 — hence undici stays on the 6.x line, NOT 8.x).
+# tar likewise stays on 7.x: pacote calls tar.x() as a stream, which tar 8 rejects,
+# so `npm install` would crash. The advisories fixed only in tar >= 8.0.2 remain
+# until npm itself moves to tar 8.
 # --install-strategy=nested makes each replacement self-contained, so it cannot
 # perturb the versions the rest of npm's flat tree resolves.
 RUN set -eux; \
   npm install -g npm@latest; \
   npm install --prefix /tmp/npm-cve-patch --no-audit --no-fund --ignore-scripts \
     --install-strategy=nested \
-    brace-expansion@5.0.12 ip-address@10.7.4 postcss-selector-parser@7.1.6 tar@7.5.22 undici@6.29.1; \
+    brace-expansion@5.1.6 ip-address@10.7.8 postcss-selector-parser@7.2.1 tar@7.5.24 undici@6.29.2; \
   for pkg in brace-expansion ip-address postcss-selector-parser tar undici; do \
     test -d "/usr/local/lib/node_modules/npm/node_modules/$pkg"; \
     rm -rf "/usr/local/lib/node_modules/npm/node_modules/$pkg"; \

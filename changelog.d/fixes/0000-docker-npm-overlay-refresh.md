@@ -1,0 +1,1 @@
+- **fix(docker):** Refresh the patched packages overlaid on npm's bundled tree (tar 7.5.24, postcss-selector-parser 7.2.1, brace-expansion 5.1.6, ip-address 10.7.8, undici 6.29.2).

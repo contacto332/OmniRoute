@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Worker } from "node:worker_threads";
+import { Worker, type WorkerOptions } from "node:worker_threads";
 
 import { resolveWritableDataDir } from "../dataPaths";
 
@@ -154,13 +154,29 @@ export function __setCallLogWorkerOverrideForTests(
   workerFileOverride = override;
 }
 
+/**
+ * tsx lists its whole disk cache the first time a thread transforms a file, which can delay the
+ * worker's first reply by seconds on a machine with a large cache. A worker started through tsx
+ * therefore skips that cache; any other worker keeps the default environment.
+ */
+export function callLogWorkerOptions(
+  execArgv: string[]
+): Pick<WorkerOptions, "execArgv"> & { env?: NodeJS.ProcessEnv } {
+  const usesTsx = execArgv.some((arg) => /(^|=)tsx(\/|$)/.test(arg));
+  if (!usesTsx) return { execArgv };
+  return { execArgv, env: { ...process.env, TSX_DISABLE_CACHE: "1" } };
+}
+
 function ensureWorker(): Worker {
   if (worker) return worker;
 
   const { workerFile, execArgv } = workerFileOverride ?? resolveCallLogArtifactWorker();
   // Reflect.construct keeps Next/Turbopack from interpreting the runtime-selected
   // worker path as a build-time glob and tracing tens of thousands of unrelated files.
-  const created = Reflect.construct(Worker, [pathToFileURL(workerFile), { execArgv }]) as Worker;
+  const created = Reflect.construct(Worker, [
+    pathToFileURL(workerFile),
+    callLogWorkerOptions(execArgv),
+  ]) as Worker;
   worker = created;
   created.on("message", (reply: WorkerReply) => {
     if (!active || reply.id !== active.id) return;
