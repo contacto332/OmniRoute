@@ -54,6 +54,7 @@ export function buildPostCallGuardrailContext(
     method: "POST",
     model: args.model,
     provider: args.provider,
+    requestBody: args.body,
     sourceFormat: optionalString(args.responsePayloadFormat),
     stream: false,
     targetFormat: optionalString(args.clientResponseFormat),
