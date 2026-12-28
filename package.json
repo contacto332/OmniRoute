@@ -494,7 +494,7 @@
     "jscpd": "^4.3.0",
     "junit-to-ctrf": "^0.0.14",
     "knip": "^6.35.1",
-    "license-checker-rseidelsohn": "^5.0.1",
+    "license-checker-rseidelsohn": "^4.4.2",
     "lint-staged": "^17.5.1",
     "lockfile-lint": "^5.0.1",
     "node-loader": "^2.1.0",
@@ -593,7 +593,6 @@
     },
     "cross-spawn": "^7.1.2",
     "socket.io-parser": "^4.2.7",
-    "tar": "^8.0.2",
     "libxmljs2": {
       "minimatch": {
         "brace-expansion": "^2.1.4"
