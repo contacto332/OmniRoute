@@ -8,6 +8,7 @@ import { CORS_HEADERS } from "../utils/cors.ts";
 
 import { getRerankProvider, parseRerankModel, RERANK_PROVIDERS } from "../config/rerankRegistry.ts";
 import { errorResponse } from "../utils/error.ts";
+import { awaitNvcfResult } from "../utils/nvcfPending.ts";
 import { attachOmniRouteMetaHeaders } from "@/domain/omnirouteResponseMeta";
 import { calculateModalCost } from "@/lib/usage/costCalculator";
 import { generateRequestId } from "@/shared/utils/requestId";
@@ -327,15 +328,15 @@ export async function handleRerank({
     }
   }
 
-  const doFetch = () =>
-    fetch(rerankUrl, {
+  const authHeaders = buildAuthHeader(providerConfig, token);
+  const doFetch = async () => {
+    const response = await fetch(rerankUrl, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...buildAuthHeader(providerConfig, token),
-      },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify(requestBody),
     });
+    return providerConfig.format === "nvidia" ? awaitNvcfResult(response, authHeaders) : response;
+  };
 
   try {
     const res = connectionId
