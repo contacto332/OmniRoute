@@ -66,6 +66,7 @@ test("guardrails barrel (src/lib/guardrails/index.ts) exports exactly this surfa
   assert.deepEqual(Object.keys(guardrails).sort(), [
     "BaseGuardrail",
     "CREDENTIAL_PATTERNS",
+    "ContentSafetyGuardrail",
     "CredentialMaskerGuardrail",
     "DEFAULT_GUARD_PATTERNS",
     "GuardrailRegistry",
@@ -83,7 +84,7 @@ test("guardrails barrel (src/lib/guardrails/index.ts) exports exactly this surfa
   ]);
 });
 
-test("importing the barrel registers the six default guardrails in priority order", () => {
+test("importing the barrel registers the seven default guardrails in priority order", () => {
   assert.deepEqual(
     guardrailRegistry.list().map((g) => [g.name, g.priority, g.enabled]),
     [
@@ -93,6 +94,7 @@ test("importing the barrel registers the six default guardrails in priority orde
       ["pii-masker", 10, true],
       ["prompt-injection", 20, true],
       ["credential-masker", 95, true],
+      ["content-safety", 96, true],
     ]
   );
 });

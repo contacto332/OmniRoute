@@ -28,7 +28,7 @@ security control.
 
 ## Built-in Guardrails
 
-The registry auto-loads six guardrails in priority order on import
+The registry auto-loads seven guardrails in priority order on import
 (see `registry.ts` → `registerDefaultGuardrails()`):
 
 | Priority | Name                | Stage(s)       | File                  |
@@ -39,6 +39,7 @@ The registry auto-loads six guardrails in priority order on import
 | `10`     | `pii-masker`        | `pre` + `post` | `piiMasker.ts`        |
 | `20`     | `prompt-injection`  | `preCall`      | `promptInjection.ts`  |
 | `95`     | `credential-masker` | `pre` + `post` | `credentialMasker.ts` |
+| `96`     | `content-safety`    | `pre` + `post` | `contentSafety.ts`    |
 
 Lower priority numbers run **first**.
 
@@ -803,7 +804,7 @@ caps regex CPU/GC on multi-hundred-KB payloads without weakening detection (cf.
 
 ### Credential Masker (`credentialMasker.ts`)
 
-Runs on **both** stages, last in the default chain (priority `95`). Redacts
+Runs on **both** stages, after every other rewriting guardrail (priority `95`). Redacts
 well-known API-key / secret-token patterns from the outbound payload (message
 content, tool-call arguments, tool results) **and** the provider response, so a
 credential pasted into a prompt (or echoed back by a tool result) is not leaked
@@ -830,6 +831,36 @@ to the upstream provider or back to the client.
   `modifiedResponse`) and annotates (`meta.credentialsRedacted`, `meta.count`).
 
 Regression guard: `tests/unit/credential-masker-guardrail.test.ts`.
+
+### Content Safety (`contentSafety.ts`)
+
+Classifies text with [Nemotron-3-Content-Safety](https://huggingface.co/nvidia/Nemotron-3-Content-Safety)
+and logs what the content-safety policy **would** do. It is log-only: it never blocks and never
+rewrites.
+
+- **Opt-in**: a no-op unless `CONTENT_SAFETY_MODE=log` and `CONTENT_SAFETY_BASE_URL` points to an
+  OpenAI-compatible server for the model, for example
+  `vllm serve nvidia/Nemotron-3-Content-Safety`. Any other mode, including `block`, logs a warning
+  and leaves the guardrail off.
+- **No added wait**: classification runs in the background, at most 8 at a time; the rest are
+  skipped with a warning.
+- **What is sent**: `preCall` sends the latest user turn, only when it is the last one (an agent's
+  tool-result turns are not reclassified). `postCall` sends the response text plus the turn it
+  answers. Each text is cut to 12,000 characters. Images, audio, tool results and streamed
+  responses are not classified.
+- **Privacy**: the text leaves OmniRoute for the configured classifier. It runs last (priority
+  `96`), so it sees masked text when `pii-masker` and `credential-masker` are on. Prompts and
+  responses are never written to its log lines.
+- **Policy** (`contentSafetyPolicy.ts`): the model's taxonomy is fixed in its chat template, so it
+  returns category names and OmniRoute maps them to a severity: `S1` caveat, `S2` refuse, `S3`
+  refuse and redirect, `S4` refuse and alert, or `log_only`. The highest severity wins; unsafe
+  content without a known category is `S2`.
+
+Unsafe content produces a warning in the application log with `stage`, `categories`, `severity`,
+`wouldAction`, `endpoint`, `model`, `apiKeyId` and `latencyMs`. Safe verdicts are logged at debug
+level.
+
+Regression guard: `tests/unit/content-safety-guardrail.test.ts`.
 
 ## Base Contract (`base.ts`)
 
@@ -1011,15 +1042,17 @@ execution → post-call guardrails → post-call block exit → semantic-cache s
 
 Environment variables read by the built-in guardrails:
 
-| Variable                              | Used by                   | Effect                                                                                              |
-| ------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
-| `INPUT_SANITIZER_ENABLED`             | `prompt-injection`        | Set `false` to disable detection entirely.                                                          |
-| `INPUT_SANITIZER_MODE`                | `prompt-injection`        | Injection policy: `warn`, `block`, or `log`. Legacy value `redact` does not rewrite injection text. |
-| `INJECTION_GUARD_MODE`                | `prompt-injection`        | Mode for the injection guard; also a DB feature flag that **overrides** the env vars (DB > ENV).    |
-| `INPUT_SANITIZER_BLOCK_THRESHOLD`     | `prompt-injection`        | Minimum severity that `MODE=block` rejects: `high` (default), `medium`, or `low`.                   |
-| `INJECTION_GUARD_BLOCK_THRESHOLD`     | `prompt-injection`        | Legacy alias for `INPUT_SANITIZER_BLOCK_THRESHOLD`.                                                 |
-| `PII_REDACTION_ENABLED`               | `pii-masker`              | When `true`, request PII is redacted (independent of injection mode).                               |
-| `PII_RESPONSE_SANITIZATION` / `_MODE` | `pii-masker` (downstream) | Controls response-side masker behavior.                                                             |
+| Variable                                                          | Used by                   | Effect                                                                                              |
+| ----------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
+| `INPUT_SANITIZER_ENABLED`                                         | `prompt-injection`        | Set `false` to disable detection entirely.                                                          |
+| `INPUT_SANITIZER_MODE`                                            | `prompt-injection`        | Injection policy: `warn`, `block`, or `log`. Legacy value `redact` does not rewrite injection text. |
+| `INJECTION_GUARD_MODE`                                            | `prompt-injection`        | Mode for the injection guard; also a DB feature flag that **overrides** the env vars (DB > ENV).    |
+| `INPUT_SANITIZER_BLOCK_THRESHOLD`                                 | `prompt-injection`        | Minimum severity that `MODE=block` rejects: `high` (default), `medium`, or `low`.                   |
+| `INJECTION_GUARD_BLOCK_THRESHOLD`                                 | `prompt-injection`        | Legacy alias for `INPUT_SANITIZER_BLOCK_THRESHOLD`.                                                 |
+| `PII_REDACTION_ENABLED`                                           | `pii-masker`              | When `true`, request PII is redacted (independent of injection mode).                               |
+| `PII_RESPONSE_SANITIZATION` / `_MODE`                             | `pii-masker` (downstream) | Controls response-side masker behavior.                                                             |
+| `CONTENT_SAFETY_MODE`                                             | `content-safety`          | `off` (default) or `log`.                                                                           |
+| `CONTENT_SAFETY_BASE_URL` / `_API_KEY` / `_MODEL` / `_TIMEOUT_MS` | `content-safety`          | Classifier connection.                                                                              |
 
 The Modality Bridge guardrails read runtime config from the DB-backed settings
 store (`getSettings()`), not env vars. Vision's primary keys are

@@ -7,9 +7,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { buildPostCallGuardrailContext } = await import(
-  "../../open-sse/handlers/chatCore/postCallGuardrailContext.ts"
-);
+const { buildPostCallGuardrailContext } =
+  await import("../../open-sse/handlers/chatCore/postCallGuardrailContext.ts");
 
 function baseArgs(overrides: Record<string, unknown> = {}) {
   return {
@@ -39,6 +38,7 @@ test("maps fields, constants, and source/target formats", () => {
   assert.equal(ctx.targetFormat, "claude");
   assert.equal(ctx.endpoint, "/v1/chat/completions");
   assert.deepEqual(ctx.disabledGuardrails, ["g1"]);
+  assert.deepEqual(ctx.requestBody, { messages: [] });
   // resolveDisabledGuardrails received apiKeyInfo/body/headers
   assert.deepEqual(seen[0], {
     apiKeyInfo: { id: "key-1" },

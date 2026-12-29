@@ -1,0 +1,1 @@
+- **feat(guardrails):** opt-in, log-only content-safety guardrail that classifies user turns and non-streaming responses with Nemotron-3-Content-Safety and logs what the policy would do

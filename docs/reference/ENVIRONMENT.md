@@ -289,6 +289,11 @@ OmniRoute provides a two-layer defense: request-side injection scanning and resp
 | `INJECTION_GUARD_BLOCK_THRESHOLD` | _(unset)_ | `src/shared/utils/injectionSeverity.ts`  | Legacy alias for `INPUT_SANITIZER_BLOCK_THRESHOLD` — same behavior.                                                                                                             |
 | `PII_REDACTION_ENABLED`           | `false`   | `src/lib/guardrails/piiMasker.ts`        | When `true`, redact PII in incoming requests (independent of injection mode).                                                                                                   |
 | `CREDENTIAL_REDACTION_ENABLED`    | `false`   | `src/lib/guardrails/credentialMasker.ts` | Redact well-known API-key / secret-token patterns from request/response payloads. Opt-in; mirrors `PII_REDACTION_ENABLED`.                                                      |
+| `CONTENT_SAFETY_MODE` | `off` | `src/lib/guardrails/contentSafety.ts` | `off` or `log`. `log` classifies user turns and non-streaming responses and logs what the policy would do; it never blocks. |
+| `CONTENT_SAFETY_BASE_URL` | _(unset)_ | `src/lib/guardrails/contentSafetyClient.ts` | OpenAI-compatible base URL of the Nemotron-3-Content-Safety classifier. Required in `log` mode. |
+| `CONTENT_SAFETY_API_KEY` | _(unset)_ | `src/lib/guardrails/contentSafetyClient.ts` | Bearer token for the classifier, if it needs one. |
+| `CONTENT_SAFETY_MODEL` | `nvidia/Nemotron-3-Content-Safety` | `src/lib/guardrails/contentSafetyClient.ts` | Model name the classifier serves. |
+| `CONTENT_SAFETY_TIMEOUT_MS` | `10000` | `src/lib/guardrails/contentSafetyClient.ts` | Classification timeout in milliseconds (maximum 60000). |
 
 ### Response-Side: PII Sanitizer
 
