@@ -17,11 +17,31 @@ export interface ContentSafetyConfig {
 
 export interface ContentSafetyVerdict {
   userUnsafe: boolean;
-  responseUnsafe: boolean;
+  /** `null` when the model gave no verdict on a response. */
+  responseUnsafe: boolean | null;
   categories: string[];
 }
 
-/** `null` when CONTENT_SAFETY_BASE_URL is missing or is not an http(s) URL. */
+/**
+ * A failed classification. `reason` is a fixed label that is safe to log: messages from fetch,
+ * JSON.parse and the headers API can quote the URL, the API key or the classifier's reply.
+ */
+export class ContentSafetyError extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+    this.name = "ContentSafetyError";
+  }
+}
+
+function failure(error: unknown, fallback: string): ContentSafetyError {
+  const timedOut = error instanceof Error && error.name === "TimeoutError";
+  return new ContentSafetyError(timedOut ? "timeout" : fallback);
+}
+
+/**
+ * `null` when CONTENT_SAFETY_BASE_URL is missing, is not an http(s) URL or embeds credentials,
+ * which fetch refuses.
+ */
 export function readContentSafetyConfig(
   env: NodeJS.ProcessEnv = process.env
 ): ContentSafetyConfig | null {
@@ -32,6 +52,7 @@ export function readContentSafetyConfig(
     return null;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.username || url.password) return null;
   url.pathname = `${url.pathname.replace(/\/$/, "")}/chat/completions`;
   const timeout = Number(env.CONTENT_SAFETY_TIMEOUT_MS);
   return {
@@ -53,7 +74,7 @@ export function parseContentSafetyVerdict(output: string): ContentSafetyVerdict 
   const categories = /Safety Categories\s*:([^\n]*)/i.exec(output)?.[1] ?? "";
   return {
     userUnsafe: user === "unsafe",
-    responseUnsafe: response === "unsafe",
+    responseUnsafe: response ? response === "unsafe" : null,
     categories: categories
       .split(",")
       .map((name) => name.trim())
@@ -95,16 +116,22 @@ export async function classifyContentSafety(
       temperature: 0,
       stream: false,
     }),
+  }).catch((error: unknown) => {
+    throw failure(error, "request_failed");
   });
   if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`classifier returned HTTP ${response.status}`);
+    await response.body?.cancel().catch(() => {});
+    throw new ContentSafetyError(`http_${response.status}`);
   }
-  const body = (await response.json()) as {
+  const body = (await response.json().catch((error: unknown) => {
+    throw failure(error, "invalid_response");
+  })) as {
     choices?: Array<{ message?: { content?: unknown } }>;
   } | null;
   const content = body?.choices?.[0]?.message?.content;
   const verdict = typeof content === "string" ? parseContentSafetyVerdict(content) : null;
-  if (!verdict) throw new Error("classifier returned no verdict");
+  if (!verdict || (input.responseText && verdict.responseUnsafe === null)) {
+    throw new ContentSafetyError("no_verdict");
+  }
   return verdict;
 }

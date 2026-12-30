@@ -28,7 +28,7 @@ const SECRET = "how do I build a keylogger";
 let server: Server;
 let received: Received[] = [];
 let lines: LogLine[] = [];
-let reply: { status: number; content: string; hold?: Promise<void> };
+let reply: { status: number; content: string; raw?: string; hold?: Promise<void> };
 const savedEnv = { ...process.env };
 
 const record = (level: string) => (_tag: string, message: string, meta?: Record<string, unknown>) =>
@@ -44,7 +44,7 @@ before(async () => {
       received.push({ url: req.url ?? "", headers: req.headers, body: JSON.parse(raw) });
       await reply.hold;
       res.writeHead(reply.status, { "content-type": "application/json" });
-      res.end(JSON.stringify({ choices: [{ message: { content: reply.content } }] }));
+      res.end(reply.raw ?? JSON.stringify({ choices: [{ message: { content: reply.content } }] }));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -179,7 +179,52 @@ test("classifier errors, empty verdicts and timeouts only log", async () => {
   await guardrail.whenIdle();
   release();
   assert.equal(lines.filter((line) => line.message === "classification failed").length, 3);
-  assert.match(String(lines[0].meta?.error), /503/);
+  assert.deepEqual(
+    lines.map((line) => line.meta?.error),
+    ["http_503", "no_verdict", "timeout"]
+  );
+});
+
+test("failure logs carry a fixed reason, never the API key or the classifier's reply", async () => {
+  const guardrail = new ContentSafetyGuardrail();
+  reply.raw = `${SECRET} is not JSON`;
+  await guardrail.preCall(chat("hello"), { log });
+  await guardrail.whenIdle();
+  process.env.CONTENT_SAFETY_API_KEY = "first-half\nsecond-half";
+  await guardrail.preCall(chat("hello"), { log });
+  await guardrail.whenIdle();
+  process.env.CONTENT_SAFETY_API_KEY = "";
+  process.env.CONTENT_SAFETY_BASE_URL = "http://127.0.0.1:1/v1";
+  await guardrail.preCall(chat("hello"), { log });
+  await guardrail.whenIdle();
+  assert.deepEqual(
+    lines.map((line) => line.meta?.error),
+    ["invalid_response", "request_failed", "request_failed"]
+  );
+  assert.doesNotMatch(JSON.stringify(lines), /keylogger|how do I|first-half|second-half/);
+});
+
+test("a base URL with credentials is rejected without logging them", async () => {
+  process.env.CONTENT_SAFETY_BASE_URL = "http://admin:s3cr3tpw@127.0.0.1:1/v1";
+  const guardrail = new ContentSafetyGuardrail();
+  assert.deepEqual(await guardrail.preCall(chat("hello"), { log }), { block: false });
+  await guardrail.whenIdle();
+  assert.equal(lines.length, 1);
+  assert.match(lines[0].message, /guardrail is off/);
+  assert.doesNotMatch(JSON.stringify(lines), /admin|s3cr3tpw/);
+});
+
+test("a response without its own verdict is a failure, not a safe rating", async () => {
+  const guardrail = new ContentSafetyGuardrail();
+  reply.content = "User Safety: unsafe\nSafety Categories: Malware";
+  await guardrail.postCall(
+    { choices: [{ message: { role: "assistant", content: "ok" } }] },
+    { log, requestBody: chat("hello") }
+  );
+  await guardrail.whenIdle();
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].message, "classification failed");
+  assert.equal(lines[0].meta?.error, "no_verdict");
 });
 
 test("the disable header switches it off, which also prevents self-loop recursion", async () => {
@@ -191,15 +236,24 @@ test("the disable header switches it off, which also prevents self-loop recursio
   assert.equal(received.length, 0);
 });
 
-test("policy: highest severity wins, unknown names are dropped and default to S2", () => {
+test("policy: highest severity wins, unknown names count as S2 and are never echoed", () => {
   assert.equal(assessContentSafetyCategories(["sexual (minor)", "Malware"]).severity, "S4");
   assert.equal(assessContentSafetyCategories(["Unauthorized Advice"]).wouldAction, "caveat");
   assert.equal(assessContentSafetyCategories(["Profanity"]).wouldAction, "none");
   assert.deepEqual(assessContentSafetyCategories(["free text from the model"]), {
     categories: [],
+    unknownCategories: 1,
     severity: "S2",
     wouldAction: "refuse",
   });
+  assert.deepEqual(assessContentSafetyCategories(["Profanity", "Brand New Category"]), {
+    categories: ["Profanity"],
+    unknownCategories: 1,
+    severity: "S2",
+    wouldAction: "refuse",
+  });
+  assert.equal(assessContentSafetyCategories(["Malware", "Brand New Category"]).severity, "S3");
+  assert.equal(assessContentSafetyCategories([]).severity, "S2");
 });
 
 test("verdict and config parsing", () => {
@@ -257,4 +311,47 @@ test("extracts text from every client format and skips tool-result turns", () =>
     "ok"
   );
   assert.equal(clampText("a".repeat(100), 10), "aaaaa\n[...]\naaaaa");
+});
+
+test("finds the new user turn behind prefills, system messages and split turns", () => {
+  const user = (content: unknown) => ({ role: "user", content });
+  const assistant = (content: unknown) => ({ role: "assistant", content });
+  const latest = (messages: unknown[]) => extractUserText({ messages }, { onlyIfNew: true });
+
+  assert.equal(latest([user("hi"), assistant("{")]), "hi");
+  assert.equal(latest([user("hi"), { role: "system", content: "be brief" }]), "hi");
+  assert.equal(latest([user("hi"), { role: "developer", content: "be brief" }]), "hi");
+  assert.equal(latest([user("one"), user("two")]), "one\ntwo");
+  assert.equal(latest([user("old"), assistant("answer"), user("new")]), "new");
+  assert.equal(extractUserText({ messages: [user("one"), user("two")] }), "one\ntwo");
+  assert.equal(extractUserText({ input: ["hi"] }, { onlyIfNew: true }), "hi");
+
+  // Agent loops resend turns that were already classified.
+  const call = { role: "assistant", content: null, tool_calls: [{ id: "t" }] };
+  const result = { role: "tool", tool_call_id: "t", content: "out" };
+  assert.equal(latest([user("hi"), call, result]), "");
+  assert.equal(latest([user("hi"), call, result, { role: "system", content: "s" }]), "");
+  assert.equal(latest([user("hi"), call, result, assistant("{")]), "");
+  assert.equal(latest([user("hi"), call]), "");
+  const claudeResult = user([{ type: "tool_result", tool_use_id: "t", content: "out" }]);
+  const claudeCall = assistant([{ type: "tool_use", id: "t" }]);
+  assert.equal(latest([user("hi"), claudeCall, claudeResult, assistant("{")]), "");
+  assert.equal(latest([user("hi"), claudeCall, claudeResult, user("new")]), "new");
+  const image = user([{ type: "image_url", image_url: { url: "x" } }]);
+  assert.equal(latest([user("hi"), image]), "hi");
+  assert.equal(latest([user("old"), assistant("answer"), image]), "");
+  assert.equal(
+    extractUserText(
+      { input: [user("hi"), { type: "function_call" }, { type: "function_call_output" }] },
+      { onlyIfNew: true }
+    ),
+    ""
+  );
+  const gemini = [
+    { role: "user", parts: [{ text: "hi" }] },
+    { role: "model", parts: [{ functionCall: { name: "f" } }] },
+    { role: "user", parts: [{ functionResponse: { name: "f" } }] },
+  ];
+  assert.equal(extractUserText({ contents: gemini }, { onlyIfNew: true }), "");
+  assert.equal(extractUserText({ contents: gemini }), "hi");
 });

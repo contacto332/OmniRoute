@@ -1,0 +1,1 @@
+- **fix(guardrails):** content-safety guardrail no longer logs raw classifier errors (which could contain credentials), counts unknown categories as `S2`, classifies user turns followed by a system message or prefill, and reports a missing response verdict as a failure

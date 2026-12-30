@@ -1,6 +1,7 @@
 import { BaseGuardrail, type GuardrailContext, type GuardrailResult } from "./base";
 import {
   classifyContentSafety,
+  ContentSafetyError,
   CONTENT_SAFETY_GUARDRAIL_NAME,
   readContentSafetyConfig,
   type ContentSafetyConfig,
@@ -68,7 +69,10 @@ export class ContentSafetyGuardrail extends BaseGuardrail {
     }
     const config = readContentSafetyConfig();
     if (!config) {
-      this.warnOnce(context, "CONTENT_SAFETY_BASE_URL is missing or invalid; guardrail is off");
+      this.warnOnce(
+        context,
+        "CONTENT_SAFETY_BASE_URL is missing, invalid or contains credentials; guardrail is off"
+      );
     }
     return config;
   }
@@ -137,7 +141,7 @@ export class ContentSafetyGuardrail extends BaseGuardrail {
     } catch (error) {
       logger.warn?.("CONTENT_SAFETY", "classification failed", {
         ...meta,
-        error: error instanceof Error ? error.message : String(error),
+        error: error instanceof ContentSafetyError ? error.reason : "unexpected_error",
         latencyMs: Date.now() - startedAt,
       });
     }

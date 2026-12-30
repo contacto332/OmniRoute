@@ -844,8 +844,9 @@ rewrites.
   and leaves the guardrail off.
 - **No added wait**: classification runs in the background, at most 8 at a time; the rest are
   skipped with a warning.
-- **What is sent**: `preCall` sends the latest user turn, only when it is the last one (an agent's
-  tool-result turns are not reclassified). `postCall` sends the response text plus the turn it
+- **What is sent**: `preCall` sends the latest user turn, joining consecutive user messages. System
+  messages and assistant prefills after it are ignored; if a tool call or result follows it, it was
+  already classified and is not sent again. `postCall` sends the response text plus the turn it
   answers. Each text is cut to 12,000 characters. Images, audio, tool results and streamed
   responses are not classified.
 - **Privacy**: the text leaves OmniRoute for the configured classifier. It runs last (priority
@@ -853,12 +854,15 @@ rewrites.
   responses are never written to its log lines.
 - **Policy** (`contentSafetyPolicy.ts`): the model's taxonomy is fixed in its chat template, so it
   returns category names and OmniRoute maps them to a severity: `S1` caveat, `S2` refuse, `S3`
-  refuse and redirect, `S4` refuse and alert, or `log_only`. The highest severity wins; unsafe
-  content without a known category is `S2`.
+  refuse and redirect, `S4` refuse and alert, or `log_only`. The highest severity wins; a
+  category outside the taxonomy, or none at all, counts as `S2`.
 
-Unsafe content produces a warning in the application log with `stage`, `categories`, `severity`,
-`wouldAction`, `endpoint`, `model`, `apiKeyId` and `latencyMs`. Safe verdicts are logged at debug
-level.
+Unsafe content produces a warning in the application log with `stage`, `categories`,
+`unknownCategories` (a count), `severity`, `wouldAction`, `endpoint`, `model`, `apiKeyId` and
+`latencyMs`. Safe verdicts are logged at debug level. A failed classification logs a fixed reason in
+`error`: `timeout`, `request_failed`, `http_<status>`, `invalid_response` or `no_verdict`.
+
+`CONTENT_SAFETY_BASE_URL` must not contain a username or password; use `CONTENT_SAFETY_API_KEY`.
 
 Regression guard: `tests/unit/content-safety-guardrail.test.ts`.
 
