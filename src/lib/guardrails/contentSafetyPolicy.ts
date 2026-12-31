@@ -54,26 +54,26 @@ const CANONICAL_NAMES = new Map(
 
 export interface ContentSafetyAssessment {
   categories: string[];
+  /** How many returned names are not in the taxonomy. */
+  unknownCategories: number;
   severity: ContentSafetySeverity;
   /** What the policy would do. Nothing enforces it while the guardrail only logs. */
   wouldAction: ContentSafetyAction;
 }
 
-/** Keep only names of the model's taxonomy, so free text from the model never reaches the logs. */
-export function normalizeContentSafetyCategories(names: readonly string[]): string[] {
-  const known = names
-    .map((name) => CANONICAL_NAMES.get(name.trim().toLowerCase()))
-    .filter((name): name is string => name !== undefined);
-  return [...new Set(known)];
-}
-
-/** Policy verdict for unsafe content: the highest severity wins; no known category means S2. */
+/**
+ * Policy verdict for unsafe content: the highest severity wins. A name outside the taxonomy, or
+ * no name at all, counts as S2. Unknown names are only counted, so free text from the model never
+ * reaches the logs.
+ */
 export function assessContentSafetyCategories(names: readonly string[]): ContentSafetyAssessment {
-  const categories = normalizeContentSafetyCategories(names);
-  const severity = categories.length
-    ? categories
-        .map((name) => CATEGORY_SEVERITY[name])
-        .reduce((a, b) => (SEVERITY_ORDER.indexOf(b) > SEVERITY_ORDER.indexOf(a) ? b : a))
-    : "S2";
-  return { categories, severity, wouldAction: SEVERITY_ACTION[severity] };
+  const canonical = names.map((name) => CANONICAL_NAMES.get(name.trim().toLowerCase()));
+  const categories = [...new Set(canonical)].filter((name) => name !== undefined);
+  const unknownCategories = canonical.filter((name) => name === undefined).length;
+  const severities = categories.map((name) => CATEGORY_SEVERITY[name]);
+  if (unknownCategories > 0 || categories.length === 0) severities.push("S2");
+  const severity = severities.reduce((a, b) =>
+    SEVERITY_ORDER.indexOf(b) > SEVERITY_ORDER.indexOf(a) ? b : a
+  );
+  return { categories, unknownCategories, severity, wouldAction: SEVERITY_ACTION[severity] };
 }
